@@ -1,1 +1,37 @@
-# playbrainscape
+# PLAYBRAINSCAPE
+
+A daily puzzle hub built with React, TypeScript, Tailwind CSS, React Router, Supabase, and Drizzle ORM. Guest progress and daily game state are stored in the browser.
+
+## Routes
+
+- `/` — daily game hub, archive, streak, and guest sign-in information
+- `/orbit` — 8 × 8 Star Battle
+- `/alibi` — four-suspect deduction case
+- `/leap` — seven-round daily quiz and rarity score
+
+## Development
+
+```bash
+npm ci
+npm run dev
+npm run typecheck
+npm run build
+npm run preview
+```
+
+Copy `.env.example` to `.env.local` for optional Supabase configuration:
+
+```bash
+cp .env.example .env.local
+```
+
+## Supabase
+
+The games use built-in fallback puzzles when Supabase is not configured or a daily row is not seeded. To enable Supabase reads and Leap score submissions, set:
+
+```text
+VITE_SUPABASE_URL=
+VITE_SUPABASE_ANON_KEY=
+```
+
+The public anon key is intended for browser use; configure appropriate Row Level Security policies on the Supabase tables. Drizzle definitions for `daily_puzzles`, `daily_alibi_mysteries`, `daily_leap_puzzles`, and `leap_submissions` are in `drizzle/schema.ts`. The idempotent Leap seed statement in `drizzle/seed-leap-7days.ts` inserts round indexes `0` through `6` for the current date; execute the exported `seedLeapSevenDays` SQL with the configured Drizzle database connection.
