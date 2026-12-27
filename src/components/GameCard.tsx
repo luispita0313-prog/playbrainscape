@@ -25,10 +25,12 @@ export default function GameCard({ title, description, to, accent, index, solved
           {solved ? "Solved ✓" : "Unsolved"}
         </span>
       </div>
-      <div className={`game-icon ${icon}`} aria-hidden="true">
-        {icon === "orbit" && <><span>✦</span><i /><b /></>}
-        {icon === "alibi" && <><span>?</span><i /><b /></>}
-        {icon === "leap" && <><span>▲</span><i /><b /></>}
+      <div className="game-icon">
+        <img
+          src={`/icons/${icon}.svg`}
+          alt={`${title} icon`}
+          className="w-12 h-12 rounded-xl object-contain bg-[#F6F3EC] border border-[#16161A]/15"
+        />
       </div>
       <h2>{title}</h2>
       <p>{description}</p>
