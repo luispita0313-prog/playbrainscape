@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { localDateKey, readLocal, writeLocal } from "./storage";
 
 export type GameId = "orbit" | "alibi" | "leap";
@@ -26,7 +26,15 @@ function previousDateKey(dateKey: string): string {
 
 export function ProgressProvider({ children }: { children: ReactNode }) {
   const [progress, setProgress] = useState(() => readLocal(STORAGE_KEY, EMPTY_PROGRESS));
-  const today = localDateKey();
+  const [today, setToday] = useState(localDateKey);
+
+  useEffect(() => {
+    const intervalId = window.setInterval(() => {
+      const currentDate = localDateKey();
+      setToday((previousDate) => previousDate === currentDate ? previousDate : currentDate);
+    }, 30_000);
+    return () => window.clearInterval(intervalId);
+  }, []);
 
   const value = useMemo<ProgressContextValue>(() => ({
     ...progress,
