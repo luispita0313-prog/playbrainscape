@@ -25,10 +25,18 @@ export default function GameCard({ title, description, to, accent, index, solved
           {solved ? "Solved ✓" : "Unsolved"}
         </span>
       </div>
-      <div className={`game-icon ${icon}`} aria-hidden="true">
-        {icon === "orbit" && <><span>✦</span><i /><b /></>}
-        {icon === "alibi" && <><span>?</span><i /><b /></>}
-        {icon === "leap" && <><span>▲</span><i /><b /></>}
+      <div className={`game-icon${icon === "leap" ? " leap-game-icon" : ""}`} aria-hidden="true">
+        {icon === "leap" ? (
+          <span className="leap-icon-frame">
+            <img src="/leap-icon.jpeg" alt="" />
+          </span>
+        ) : (
+          <img
+            src={`/icons/${icon}.svg`}
+            alt=""
+            className="h-24 w-24 object-contain mix-blend-multiply"
+          />
+        )}
       </div>
       <h2>{title}</h2>
       <p>{description}</p>

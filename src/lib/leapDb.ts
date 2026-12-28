@@ -3,6 +3,40 @@ import { normalizeAnswer } from "./leapScoring";
 
 type SaveResult = { saved: boolean; error?: string };
 
+export type LeapAnswerRpcCounts = {
+  submissionCount: number;
+  totalRoundSubmissions: number;
+};
+
+export async function submitLeapAnswerRpc(params: {
+  puzzleDate: string;
+  roundIndex: number;
+  normalizedAnswer: string;
+}): Promise<LeapAnswerRpcCounts | null> {
+  if (!supabase) return null;
+
+  const { data, error } = await supabase.rpc("record_leap_submission", {
+    p_puzzle_date: params.puzzleDate,
+    p_round_index: params.roundIndex,
+    p_normalized_answer: params.normalizedAnswer,
+  });
+  if (error) throw error;
+
+  const row = Array.isArray(data) ? data[0] : data;
+  const submissionCount = Number(row?.submission_count);
+  const totalRoundSubmissions = Number(row?.total_round_submissions);
+  if (
+    !Number.isInteger(submissionCount) ||
+    submissionCount < 0 ||
+    !Number.isInteger(totalRoundSubmissions) ||
+    totalRoundSubmissions < 0
+  ) {
+    throw new Error("The Leap answer-count RPC returned invalid counts.");
+  }
+
+  return { submissionCount, totalRoundSubmissions };
+}
+
 export async function countLeapAnswerSubmissions(
   puzzleDate: string,
   roundIndex: number,

@@ -10,6 +10,7 @@ import { triggerEditorialWinConfetti } from "../lib/confetti";
 import ShareCardPreviewModal from "../components/ShareCardPreviewModal";
 import { useArchiveAccess } from "../hooks/useArchiveAccess";
 import ArchiveAccessGate from "../components/ArchiveAccessGate";
+import { FallbackNotice } from "../components/FallbackNotice";
 
 function findConflictReasons(board: CellState[], puzzle: OrbitPuzzle): Map<number, string[]> {
   const stars = board.flatMap((state, index) => state === 1 ? [index] : []);
@@ -65,6 +66,7 @@ export default function Orbit() {
   const [puzzleNotice, setPuzzleNotice] = useState("");
   const [boardGrid, setBoardGrid] = useState<OrbitGrid>(() => createEmptyGrid(8));
   const [seconds, setSeconds] = useDailyState("orbit-seconds", 0, puzzleDate);
+  const [, setUndos] = useDailyState("orbit-undos", 0, puzzleDate);
   const [boardMessage, setBoardMessage] = useState("");
   const [shaking, setShaking] = useState(false);
   const [solved, setSolved] = useState(false);
@@ -106,7 +108,10 @@ export default function Orbit() {
     const completed = nextStarCount === 16 && nextConflicts.size === 0;
 
     if (kind === "clear") setBoardMessage("Board cleared. Choose Undo to restore the previous board.");
-    else if (kind === "undo") setBoardMessage("Last board change undone.");
+    else if (kind === "undo") {
+      setUndos((count) => count + 1);
+      setBoardMessage("Last board change undone.");
+    }
     else setBoardMessage("");
 
     if (completed) return;
@@ -117,7 +122,7 @@ export default function Orbit() {
     } else {
       playFeedbackSound("click", isFeedbackSoundEnabled());
     }
-  }, [puzzle]);
+  }, [puzzle, setUndos]);
 
   useEffect(() => {
     if (!puzzle || solved || starCount !== 16 || conflictReasons.size !== 0) return;
@@ -151,7 +156,12 @@ export default function Orbit() {
         <span className="game-instruction">Place 2 stars in every row, column, and region. Stars cannot touch, even diagonally.</span>
         <span className="timer" aria-label="Elapsed time">{formatTime(seconds)}</span>
       </div>
-      {puzzleNotice && <p className="fallback-notice" role="status">{puzzleNotice}</p>}
+      <FallbackNotice
+        source={puzzleNotice ? "fallback" : "supabase"}
+        gameLabel="Orbit"
+        puzzleDate={puzzleDate}
+        detail={puzzleNotice || undefined}
+      />
       {!puzzle ? <p className="loading-note">Loading today’s star map…</p> : (
         <>
           <div className={`orbit-board-shell${shaking ? " animate-pb-shake" : ""}`}>

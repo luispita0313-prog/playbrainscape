@@ -9,6 +9,7 @@ import { ProgressProvider } from "./lib/progress";
 import { applyRouteSeo, type RouteSeo } from "./lib/seo";
 import routeSeoConfig from "./lib/routeSeo.json";
 import { AuthProvider } from "./hooks/useAuth";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 
 const ROUTE_SEO: Record<string, RouteSeo> = routeSeoConfig;
 
@@ -27,21 +28,25 @@ export default function App() {
   const { search } = useLocation();
 
   return (
-    <AuthProvider>
-      <ProgressProvider>
-        <div className="app-shell">
-          <RouteMetadata />
-          <Header />
-          <main>
-            <Routes>
-              <Route path="/" element={<Index />} />
-              <Route path="/orbit" element={<Orbit key={search} />} />
-              <Route path="/alibi" element={<Alibi key={search} />} />
-              <Route path="/leap" element={<Leap key={search} />} />
-            </Routes>
-          </main>
-        </div>
-      </ProgressProvider>
-    </AuthProvider>
+    <ErrorBoundary scope="PlayBrainscape" accentColor="#16161A">
+      <AuthProvider>
+        <ProgressProvider>
+          <div className="app-shell">
+            <RouteMetadata />
+            <ErrorBoundary scope="Navigation" accentColor="#16161A">
+              <Header />
+            </ErrorBoundary>
+            <main>
+              <Routes>
+                <Route path="/" element={<ErrorBoundary scope="Hub"><Index /></ErrorBoundary>} />
+                <Route path="/orbit" element={<ErrorBoundary scope="Orbit" accentColor="#E05A47"><Orbit key={search} /></ErrorBoundary>} />
+                <Route path="/alibi" element={<ErrorBoundary scope="Alibi" accentColor="#2B6CB0"><Alibi key={search} /></ErrorBoundary>} />
+                <Route path="/leap" element={<ErrorBoundary scope="Leap" accentColor="#4D7C0F"><Leap key={search} /></ErrorBoundary>} />
+              </Routes>
+            </main>
+          </div>
+        </ProgressProvider>
+      </AuthProvider>
+    </ErrorBoundary>
   );
 }

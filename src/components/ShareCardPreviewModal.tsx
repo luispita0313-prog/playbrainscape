@@ -1,11 +1,15 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  buildShareClipboardText,
   copyOrDownloadShareCard,
+  downloadShareCardPng,
   renderShareCardPng,
   type ShareCardAspect,
   type ShareCardPayload,
 } from "../lib/shareCard";
 import { shareText as copyTextToClipboard } from "../lib/share";
+import { computeStyleSignature } from "../lib/styleSignature";
+import { getActiveSeasonAndDrop, getFallbackSeasonAndDrop } from "../lib/seasons";
 
 type Props = {
   open: boolean;
@@ -15,15 +19,37 @@ type Props = {
 };
 
 type CardStatus = "idle" | "loading" | "copied" | "downloaded" | "error";
+type DownloadStatus = "idle" | "loading" | "downloaded" | "error";
 type TextStatus = "idle" | "copying" | "copied" | "error";
 
 export default function ShareCardPreviewModal({ open, onClose, payload, shareText }: Props) {
+  const computedSignature = useMemo(() => computeStyleSignature(payload.date), [payload.date]);
+  const styleSignature = payload.styleSignature ?? computedSignature;
+  const [seasonDrop, setSeasonDrop] = useState(() => ({
+    date: payload.date,
+    ...getFallbackSeasonAndDrop(payload.date),
+  }));
+  const currentSeasonDrop = seasonDrop.date === payload.date
+    ? seasonDrop
+    : { date: payload.date, ...getFallbackSeasonAndDrop(payload.date) };
+  const sharePayload = useMemo(
+    () => ({
+      ...payload,
+      seasonLabel: payload.seasonLabel ?? currentSeasonDrop.seasonLabel,
+      dropType: payload.dropType ?? currentSeasonDrop.dropType,
+      styleSignature,
+    }),
+    [currentSeasonDrop.dropType, currentSeasonDrop.seasonLabel, payload, styleSignature]
+  );
+  const shareTextWithSignature = buildShareClipboardText(shareText, styleSignature, payload.date);
   const [aspect, setAspect] = useState<ShareCardAspect>("landscape");
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [rendering, setRendering] = useState(false);
   const [cardStatus, setCardStatus] = useState<CardStatus>("idle");
+  const [downloadStatus, setDownloadStatus] = useState<DownloadStatus>("idle");
   const [textStatus, setTextStatus] = useState<TextStatus>("idle");
   const cardTimeout = useRef<number | null>(null);
+  const downloadTimeout = useRef<number | null>(null);
   const textTimeout = useRef<number | null>(null);
   const mounted = useRef(true);
 
@@ -32,9 +58,21 @@ export default function ShareCardPreviewModal({ open, onClose, payload, shareTex
     return () => {
       mounted.current = false;
       if (cardTimeout.current !== null) window.clearTimeout(cardTimeout.current);
+      if (downloadTimeout.current !== null) window.clearTimeout(downloadTimeout.current);
       if (textTimeout.current !== null) window.clearTimeout(textTimeout.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    void getActiveSeasonAndDrop(payload.date).then((value) => {
+      if (active) setSeasonDrop({ date: payload.date, ...value });
+    });
+    return () => {
+      active = false;
+    };
+  }, [open, payload.date]);
 
   useEffect(() => {
     if (!open) {
@@ -48,7 +86,7 @@ export default function ShareCardPreviewModal({ open, onClose, payload, shareTex
     setRendering(true);
     setCardStatus("idle");
 
-    void renderShareCardPng({ ...payload, aspect })
+    void renderShareCardPng({ ...sharePayload, aspect })
       .then((blob) => {
         if (cancelled) return;
         objectUrl = URL.createObjectURL(blob);
@@ -66,7 +104,7 @@ export default function ShareCardPreviewModal({ open, onClose, payload, shareTex
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [aspect, open, payload]);
+  }, [aspect, open, sharePayload]);
 
   useEffect(() => {
     if (!open) return;
@@ -84,7 +122,7 @@ export default function ShareCardPreviewModal({ open, onClose, payload, shareTex
     if (cardTimeout.current !== null) window.clearTimeout(cardTimeout.current);
     setCardStatus("loading");
     try {
-      const result = await copyOrDownloadShareCard({ ...payload, aspect });
+      const result = await copyOrDownloadShareCard({ ...sharePayload, aspect });
       if (mounted.current) setCardStatus(result);
     } catch (error) {
       console.error("Could not create the PlayBrainscape share card.", error);
@@ -96,12 +134,29 @@ export default function ShareCardPreviewModal({ open, onClose, payload, shareTex
     }
   };
 
+  const downloadCard = async () => {
+    if (downloadStatus === "loading" || rendering) return;
+    if (downloadTimeout.current !== null) window.clearTimeout(downloadTimeout.current);
+    setDownloadStatus("loading");
+    try {
+      await downloadShareCardPng({ ...sharePayload, aspect });
+      if (mounted.current) setDownloadStatus("downloaded");
+    } catch (error) {
+      console.error("Could not download the PlayBrainscape share card.", error);
+      if (mounted.current) setDownloadStatus("error");
+    } finally {
+      if (mounted.current) {
+        downloadTimeout.current = window.setTimeout(() => setDownloadStatus("idle"), 2400);
+      }
+    }
+  };
+
   const copyText = async () => {
     if (textStatus === "copying") return;
     if (textTimeout.current !== null) window.clearTimeout(textTimeout.current);
     setTextStatus("copying");
     try {
-      await copyTextToClipboard(shareText);
+      await copyTextToClipboard(shareTextWithSignature);
       if (mounted.current) setTextStatus("copied");
     } catch {
       if (mounted.current) setTextStatus("error");
@@ -121,6 +176,10 @@ export default function ShareCardPreviewModal({ open, onClose, payload, shareTex
     textStatus === "copying" ? "Copying…" :
       textStatus === "copied" ? "Text Copied ✓" :
         textStatus === "error" ? "Copy Failed — Try Again" : "Copy Text";
+  const downloadLabel =
+    downloadStatus === "loading" ? "Preparing PNG…" :
+        downloadStatus === "downloaded" ? "PNG Downloaded ✓" :
+          downloadStatus === "error" ? "Download Failed — Try Again" : "Download PNG";
 
   return (
     <div className="modal-backdrop share-preview-backdrop" onClick={onClose}>
@@ -142,6 +201,10 @@ export default function ShareCardPreviewModal({ open, onClose, payload, shareTex
             Stories · 1080 × 1350
           </button>
         </div>
+        <p className="share-style-signature">
+          <strong>Style Signature: {styleSignature.label}</strong>
+          <span>{styleSignature.tagline}</span>
+        </p>
         <div className={`share-preview-frame ${aspect}`} aria-live="polite">
           {rendering && !previewUrl
             ? <span>Rendering preview…</span>
@@ -158,6 +221,15 @@ export default function ShareCardPreviewModal({ open, onClose, payload, shareTex
             aria-live="polite"
           >
             {cardLabel}
+          </button>
+          <button
+            className="secondary-button"
+            type="button"
+            onClick={() => void downloadCard()}
+            disabled={downloadStatus === "loading" || rendering}
+            aria-live="polite"
+          >
+            {downloadLabel}
           </button>
           <button
             className="secondary-button"

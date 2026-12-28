@@ -11,12 +11,13 @@ import {
   getLeapAnswerMatch,
   normalizeAnswer,
 } from "../lib/leapScoring";
-import { countLeapAnswerSubmissions, submitLeapScore } from "../lib/leapDb";
+import { countLeapAnswerSubmissions, submitLeapAnswerRpc, submitLeapScore } from "../lib/leapDb";
 import { isFeedbackSoundEnabled, playFeedbackSound } from "../lib/sound";
 import { triggerEditorialWinConfetti } from "../lib/confetti";
 import ShareCardPreviewModal from "../components/ShareCardPreviewModal";
 import { useArchiveAccess } from "../hooks/useArchiveAccess";
 import ArchiveAccessGate from "../components/ArchiveAccessGate";
+import { FallbackNotice } from "../components/FallbackNotice";
 
 type LeapRun = { roundIndex: number; score: number; answers: string[]; finished: boolean; rarities?: number[] };
 type LeapAnswerPool = Record<string, Record<string, number>>;
@@ -79,7 +80,21 @@ export default function Leap() {
         {}
       );
       const localCount = normalizedRoundPool[normalizedAnswer] ?? 0;
-      const serverCount = await countLeapAnswerSubmissions(puzzleDate, currentRound.round_index, normalizedAnswer);
+      let serverCount: number | null = null;
+      try {
+        const rpcCounts = await submitLeapAnswerRpc({
+          puzzleDate,
+          roundIndex: currentRound.round_index,
+          normalizedAnswer,
+        });
+        serverCount = rpcCounts?.submissionCount ?? null;
+      } catch (error) {
+        console.error("Could not read Leap answer counts from the RPC; using the table fallback.", error);
+        setSaveMessage("Live rarity counts are unavailable. Using the local answer pool where needed.");
+      }
+      if (serverCount === null) {
+        serverCount = await countLeapAnswerSubmissions(puzzleDate, currentRound.round_index, normalizedAnswer);
+      }
       const rarityPoints = calculateLeapScore(Math.max(localCount, serverCount ?? 0), currentRound.rarity_score);
       setHareHop((current) => ({
         key: current.key + 1,
@@ -130,7 +145,12 @@ export default function Leap() {
       <p className="eyebrow">{archive.isToday ? "Daily course 012 · Seven rounds" : `Archive course · ${puzzleDate}`}</p>
       <h1>Leap</h1>
       <p className="leap-intro">Write any answer that fits each prompt. Common answers earn fewer points; spelling help never blocks a response.</p>
-      {puzzleNotice && <p className="fallback-notice" role="status">{puzzleNotice}</p>}
+      <FallbackNotice
+        source={puzzleNotice ? "fallback" : "supabase"}
+        gameLabel="Leap"
+        puzzleDate={puzzleDate}
+        detail={puzzleNotice || undefined}
+      />
 
       <div className="race" aria-label={`Hare progress: round ${run.finished ? 7 : run.roundIndex + 1} of 7`}>
         <GeometricHare position={harePosition} rarity={hareHop.rarity} hopKey={hareHop.key} />

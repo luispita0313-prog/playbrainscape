@@ -4,6 +4,7 @@ import { useAuth } from "../hooks/useAuth";
 import { useProgress } from "../lib/progress";
 import { loadArchiveDates, type ArchiveDateEntry, type ArchiveGameId } from "../lib/puzzles";
 import { localDateKey, previousDateKey } from "../lib/storage";
+import { getFallbackSeasonAndDrop, getSeasonLabelsForDates } from "../lib/seasons";
 
 interface ArchiveModalProps {
   open: boolean;
@@ -26,6 +27,7 @@ export default function ArchiveModal({ open, onClose, onSignIn }: ArchiveModalPr
   const { user, isPro } = useAuth();
   const { isSolvedToday } = useProgress();
   const [entries, setEntries] = useState<ArchiveDateEntry[]>([]);
+  const [seasonLabels, setSeasonLabels] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState("");
   const dialogRef = useRef<HTMLElement>(null);
@@ -37,9 +39,15 @@ export default function ArchiveModal({ open, onClose, onSignIn }: ArchiveModalPr
     let active = true;
     dialogRef.current?.focus();
     setLoading(true);
-    void loadArchiveDates().then((result) => {
+    void loadArchiveDates().then(async (result) => {
+      const labels = await getSeasonLabelsForDates([
+        today,
+        yesterday,
+        ...result.puzzle.map((entry) => entry.date),
+      ]);
       if (!active) return;
       setEntries(result.puzzle);
+      setSeasonLabels(labels);
       setNotice(result.fallbackNotice);
       setLoading(false);
     }).catch((error: unknown) => {
@@ -56,13 +64,23 @@ export default function ArchiveModal({ open, onClose, onSignIn }: ArchiveModalPr
       active = false;
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [onClose, open]);
+  }, [onClose, open, today, yesterday]);
 
   const pastEntries = useMemo(
     () => entries.filter((entry) => entry.date < today && entry.date !== yesterday),
     [entries, today, yesterday]
   );
   const yesterdayGames = entries.find((entry) => entry.date === yesterday)?.games ?? [];
+  const seasonGroups = useMemo(() => {
+    const groups = new Map<string, ArchiveDateEntry[]>();
+    for (const entry of pastEntries) {
+      const label = seasonLabels[entry.date] ?? getFallbackSeasonAndDrop(entry.date).seasonLabel;
+      const group = groups.get(label) ?? [];
+      group.push(entry);
+      groups.set(label, group);
+    }
+    return Array.from(groups, ([label, dates]) => ({ label, dates }));
+  }, [pastEntries, seasonLabels]);
 
   if (!open) return null;
 
@@ -113,12 +131,18 @@ export default function ArchiveModal({ open, onClose, onSignIn }: ArchiveModalPr
         <p className="archive-intro">Today’s puzzles are always free. Yesterday is a free taste; older dates are saved for the Golden Archive.</p>
 
         <section className="archive-date-section" aria-labelledby="archive-today-title">
-          <h3 id="archive-today-title">Today <time dateTime={today}>{formatArchiveDate(today)}</time></h3>
+          <h3 id="archive-today-title">
+            Today <span className="archive-season-label">{seasonLabels[today] ?? getFallbackSeasonAndDrop(today).seasonLabel}</span>
+            <time dateTime={today}>{formatArchiveDate(today)}</time>
+          </h3>
           {renderGameLinks(today, ["orbit", "alibi", "leap"], true)}
         </section>
 
         <section className="archive-date-section" aria-labelledby="archive-yesterday-title">
-          <h3 id="archive-yesterday-title">Yesterday <time dateTime={yesterday}>{formatArchiveDate(yesterday)}</time></h3>
+          <h3 id="archive-yesterday-title">
+            Yesterday <span className="archive-season-label">{seasonLabels[yesterday] ?? getFallbackSeasonAndDrop(yesterday).seasonLabel}</span>
+            <time dateTime={yesterday}>{formatArchiveDate(yesterday)}</time>
+          </h3>
           {renderGameLinks(yesterday, yesterdayGames, true)}
         </section>
 
@@ -127,10 +151,15 @@ export default function ArchiveModal({ open, onClose, onSignIn }: ArchiveModalPr
         {!loading && pastEntries.length === 0 && (
           <p className="archive-notice">More past dates will appear here as daily puzzles are added.</p>
         )}
-        {pastEntries.map((entry) => (
-          <section className="archive-date-section archive-older-date" key={entry.date}>
-            <h3><time dateTime={entry.date}>{formatArchiveDate(entry.date)}</time></h3>
-            {renderGameLinks(entry.date, entry.games, false)}
+        {seasonGroups.map((group) => (
+          <section className="archive-season-group" key={group.label}>
+            <h3 className="archive-season-heading">{group.label}</h3>
+            {group.dates.map((entry) => (
+              <div className="archive-date-section archive-older-date" key={entry.date}>
+                <h4><time dateTime={entry.date}>{formatArchiveDate(entry.date)}</time></h4>
+                {renderGameLinks(entry.date, entry.games, false)}
+              </div>
+            ))}
           </section>
         ))}
 
