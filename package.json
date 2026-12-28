@@ -6,17 +6,19 @@
   "scripts": {
     "dev": "vite",
     "preview": "vite preview",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && node scripts/generate-route-seo.mjs",
     "typecheck": "tsc -b --pretty false"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.1",
+    "canvas-confetti": "^1.9.4",
     "drizzle-orm": "^0.45.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^7.1.1"
   },
   "devDependencies": {
+    "@types/canvas-confetti": "^1.9.0",
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.5",
     "@vitejs/plugin-react": "^4.3.4",

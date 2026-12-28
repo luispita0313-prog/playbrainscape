@@ -1,3 +1,8 @@
 {
-  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
+  "rewrites": [
+    { "source": "/orbit", "destination": "/orbit.html" },
+    { "source": "/alibi", "destination": "/alibi.html" },
+    { "source": "/leap", "destination": "/leap.html" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
 }
