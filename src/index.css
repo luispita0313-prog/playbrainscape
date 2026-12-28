@@ -160,9 +160,7 @@ button:disabled { cursor: not-allowed; opacity: .58; }
   height: 130px;
   display: grid;
   place-items: center;
-  position: relative;
   margin: 8px 0 10px;
-  color: var(--accent);
 }
 .game-icon img { display: block; width: 6rem; height: 6rem; object-fit: contain; mix-blend-mode: multiply; }
 .leap-icon-frame { width: 6rem; height: 6rem; overflow: hidden; border: 1px solid var(--surface); border-radius: 18px; background: var(--paper); }
