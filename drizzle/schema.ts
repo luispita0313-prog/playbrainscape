@@ -5,6 +5,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  pgSchema,
   serial,
   text,
   timestamp,
@@ -54,5 +55,59 @@ export const leapSubmissions = pgTable(
   (table) => ({
     roundIndexCheck: check("leap_submissions_round_index_check", sql`${table.roundIndex} between 0 and 6`),
     scoreCheck: check("leap_submissions_score_check", sql`${table.score} >= 0`),
+  }),
+);
+
+export const seasons = pgTable(
+  "seasons",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    slug: text("slug").notNull().unique(),
+    label: text("label").notNull(),
+    startDate: date("start_date", { mode: "string" }).notNull(),
+    endDate: date("end_date", { mode: "string" }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => ({
+    dateRangeCheck: check("seasons_date_range_check", sql`${table.startDate} <= ${table.endDate}`),
+  }),
+);
+
+export const seasonDrops = pgTable(
+  "season_drops",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    seasonId: uuid("season_id").notNull().references(() => seasons.id, { onDelete: "cascade" }),
+    dropDate: date("drop_date", { mode: "string" }).notNull(),
+    dropType: text("drop_type").notNull().default("Daily"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => ({
+    seasonDateUnique: uniqueIndex("season_drops_season_date_idx").on(table.seasonId, table.dropDate),
+  }),
+);
+
+const authSchema = pgSchema("auth");
+const authUsers = authSchema.table("users", {
+  id: uuid("id").primaryKey(),
+});
+
+export const userSeasonProgress = pgTable(
+  "user_season_progress",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id").notNull().references(() => authUsers.id, { onDelete: "cascade" }),
+    seasonId: uuid("season_id").notNull().references(() => seasons.id, { onDelete: "cascade" }),
+    activeDays: integer("active_days").notNull().default(0),
+    tier: text("tier").notNull().default("Newcomer"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => ({
+    userSeasonUnique: uniqueIndex("user_season_progress_user_season_idx").on(table.userId, table.seasonId),
+    activeDaysCheck: check("user_season_progress_active_days_check", sql`${table.activeDays} >= 0`),
+    tierCheck: check(
+      "user_season_progress_tier_check",
+      sql`${table.tier} in ('Newcomer', 'Regular', 'Dedicated', 'Champion', 'Legend')`,
+    ),
   }),
 );

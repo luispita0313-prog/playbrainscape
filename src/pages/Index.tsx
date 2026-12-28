@@ -1,19 +1,30 @@
 import GameCard from "../components/GameCard";
 import NextDropCountdown from "../components/NextDropCountdown";
 import { useProgress } from "../lib/progress";
+import StyleSignatureBadge from "../components/StyleSignatureBadge";
+import { computeStyleSignature } from "../lib/styleSignature";
+import SeasonDropPill from "../components/SeasonDropPill";
 
 export default function Index() {
   const { isSolvedToday } = useProgress();
-  const dailySetComplete = isSolvedToday("orbit") && isSolvedToday("alibi") && isSolvedToday("leap");
+  const solvedToday = {
+    orbit: isSolvedToday("orbit"),
+    alibi: isSolvedToday("alibi"),
+    leap: isSolvedToday("leap"),
+  };
+  const dailySetComplete = solvedToday.orbit && solvedToday.alibi && solvedToday.leap;
+  const hasSolvedToday = Object.values(solvedToday).some(Boolean);
   return (
     <section className="hub">
       <div className="eyebrow">Daily mind games · issue 012</div>
       <h1>Make room<br /><em>for wonder.</em></h1>
       <p className="hub-intro">Three small challenges. A brighter daily ritual.</p>
       <div className="hub-ritual">
+        <SeasonDropPill />
         <NextDropCountdown />
         {dailySetComplete && <span className="daily-set-complete" role="status">Daily Set Complete ✓</span>}
       </div>
+      {hasSolvedToday && <StyleSignatureBadge signature={computeStyleSignature()} />}
       <div className="game-grid">
         <GameCard
           title="Orbit"

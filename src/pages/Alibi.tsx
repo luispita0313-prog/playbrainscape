@@ -8,8 +8,15 @@ import { triggerEditorialWinConfetti } from "../lib/confetti";
 import ShareCardPreviewModal from "../components/ShareCardPreviewModal";
 import { useArchiveAccess } from "../hooks/useArchiveAccess";
 import ArchiveAccessGate from "../components/ArchiveAccessGate";
+import { FallbackNotice } from "../components/FallbackNotice";
 
-type AlibiState = { cleared: string[]; solved: boolean; cluesViewed?: string[]; accusedId?: string };
+type AlibiState = {
+  cleared: string[];
+  solved: boolean;
+  cluesViewed?: string[];
+  accusedId?: string;
+  wrongAccusations?: number;
+};
 const INITIAL_STATE: AlibiState = { cleared: [], solved: false, cluesViewed: [] };
 
 export default function Alibi() {
@@ -78,6 +85,7 @@ export default function Alibi() {
       return;
     }
     if (suspect.id !== mystery.culpritId) {
+      setState((current) => ({ ...current, wrongAccusations: (current.wrongAccusations ?? 0) + 1 }));
       setMessage("That accusation does not fit the evidence. Non-spoiler hint: compare every witness clue with the scene facts and time window; look for a detail that cannot fit.");
       playFeedbackSound("error", isFeedbackSoundEnabled());
       return;
@@ -99,7 +107,12 @@ export default function Alibi() {
       <p className="eyebrow">{archive.isToday ? "Daily case file 012" : `Archive case · ${puzzleDate}`}</p>
       <h1>{mystery.title}</h1>
       <p className="case-copy">Four suspects. One stolen compass. Study the scene, then make your accusation.</p>
-      {puzzleNotice && <p className="fallback-notice" role="status">{puzzleNotice}</p>}
+      <FallbackNotice
+        source={puzzleNotice ? "fallback" : "supabase"}
+        gameLabel="Alibi"
+        puzzleDate={puzzleDate}
+        detail={puzzleNotice || undefined}
+      />
 
       <section className="fact-panel" aria-labelledby="facts-heading">
         <h2 id="facts-heading">Crime scene facts</h2>
