@@ -1,0 +1,26 @@
+{
+  "/": {
+    "title": "PlayBrainscape | Daily Mind Games",
+    "description": "Three thoughtful daily games for a brighter morning ritual. Play Orbit, Alibi, and Leap.",
+    "path": "/",
+    "image": "/og/home.png"
+  },
+  "/orbit": {
+    "title": "Orbit | Daily Star Battle Puzzle | PlayBrainscape",
+    "description": "Place 16 stars across the rows, columns, and regions without letting them touch in today's Orbit puzzle.",
+    "path": "/orbit",
+    "image": "/og/orbit.png"
+  },
+  "/alibi": {
+    "title": "Alibi | Daily Deduction Mystery | PlayBrainscape",
+    "description": "Read the witness clues, study the scene, and solve today's spoiler-free Alibi mystery.",
+    "path": "/alibi",
+    "image": "/og/alibi.png"
+  },
+  "/leap": {
+    "title": "Leap | Daily Word Rarity Game | PlayBrainscape",
+    "description": "Answer seven quick daily prompts, find a rare response, and help the Geometric Hare leap to the finish.",
+    "path": "/leap",
+    "image": "/og/leap.png"
+  }
+}

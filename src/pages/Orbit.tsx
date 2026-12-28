@@ -1,16 +1,46 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import OrbitBoard from "../components/OrbitBoard";
 import { useDailyState } from "../lib/dailyState";
 import { loadOrbitPuzzle, type OrbitPuzzle } from "../lib/puzzles";
+import { createEmptyGrid, type CellState, type OrbitGrid } from "../lib/useOrbitBoard";
 import { useProgress } from "../lib/progress";
-import { shareText } from "../lib/share";
+import { isFeedbackSoundEnabled, playFeedbackSound } from "../lib/sound";
+import { triggerEditorialWinConfetti } from "../lib/confetti";
+import ShareCardPreviewModal from "../components/ShareCardPreviewModal";
+import { useArchiveAccess } from "../hooks/useArchiveAccess";
+import ArchiveAccessGate from "../components/ArchiveAccessGate";
 
-type CellState = "empty" | "star" | "cross";
-const EMPTY_BOARD = Array<CellState>(64).fill("empty");
+function findConflictReasons(board: CellState[], puzzle: OrbitPuzzle): Map<number, string[]> {
+  const stars = board.flatMap((state, index) => state === 1 ? [index] : []);
+  const conflicts = new Map<number, string[]>();
+  const rows = new Map<number, number[]>();
+  const columns = new Map<number, number[]>();
+  const regions = new Map<number, number[]>();
 
-function findConflicts(board: CellState[], puzzle: OrbitPuzzle): Set<number> {
-  const stars = board.flatMap((state, index) => state === "star" ? [index] : []);
-  const conflicts = new Set<number>();
+  const addConflict = (cells: number[], reason: string) => {
+    cells.forEach((index) => conflicts.set(index, [...(conflicts.get(index) ?? []), reason]));
+  };
+
+  for (const index of stars) {
+    const row = Math.floor(index / 8);
+    const col = index % 8;
+    rows.set(row, [...(rows.get(row) ?? []), index]);
+    columns.set(col, [...(columns.get(col) ?? []), index]);
+    const region = puzzle.regions[row]?.[col];
+    if (region !== undefined) regions.set(region, [...(regions.get(region) ?? []), index]);
+  }
+
+  for (const [row, cells] of rows) {
+    if (cells.length > 2) addConflict(cells, `More than two stars in row ${row + 1}`);
+  }
+  for (const [col, cells] of columns) {
+    if (cells.length > 2) addConflict(cells, `More than two stars in column ${col + 1}`);
+  }
+  for (const [region, cells] of regions) {
+    if (cells.length > 2) addConflict(cells, `More than two stars in region ${region + 1}`);
+  }
+
   for (let first = 0; first < stars.length; first += 1) {
     const a = stars[first];
     const rowA = Math.floor(a / 8);
@@ -19,129 +49,149 @@ function findConflicts(board: CellState[], puzzle: OrbitPuzzle): Set<number> {
       const b = stars[second];
       const rowB = Math.floor(b / 8);
       const colB = b % 8;
-      if (
-        rowA === rowB ||
-        colA === colB ||
-        puzzle.regions[rowA]?.[colA] === puzzle.regions[rowB]?.[colB] ||
-        (Math.abs(rowA - rowB) <= 1 && Math.abs(colA - colB) <= 1)
-      ) {
-        conflicts.add(a);
-        conflicts.add(b);
+      if (Math.abs(rowA - rowB) <= 1 && Math.abs(colA - colB) <= 1) {
+        addConflict([a, b], "Stars cannot touch, including diagonally");
       }
     }
   }
+
   return conflicts;
 }
 
 export default function Orbit() {
+  const archive = useArchiveAccess();
+  const puzzleDate = archive.date;
   const [puzzle, setPuzzle] = useState<OrbitPuzzle | null>(null);
-  const [board, setBoard] = useDailyState("orbit-board", EMPTY_BOARD);
-  const [seconds, setSeconds] = useState(0);
+  const [puzzleNotice, setPuzzleNotice] = useState("");
+  const [boardGrid, setBoardGrid] = useState<OrbitGrid>(() => createEmptyGrid(8));
+  const [seconds, setSeconds] = useDailyState("orbit-seconds", 0, puzzleDate);
+  const [boardMessage, setBoardMessage] = useState("");
   const [shaking, setShaking] = useState(false);
   const [solved, setSolved] = useState(false);
-  const [shareMessage, setShareMessage] = useState("");
+  const [shareCardOpen, setShareCardOpen] = useState(false);
   const { markSolved, isSolvedToday } = useProgress();
-  const conflicts = useMemo(() => puzzle ? findConflicts(board, puzzle) : new Set<number>(), [board, puzzle]);
-  const starCount = board.filter((cell) => cell === "star").length;
+  const board = boardGrid.flat();
+  const conflictReasons = useMemo(() => puzzle ? findConflictReasons(board, puzzle) : new Map<number, string[]>(), [boardGrid, puzzle]);
+  const conflicts = useMemo(
+    () => new Set(Array.from(conflictReasons.keys(), (index) => `${Math.floor(index / 8)},${index % 8}`)),
+    [conflictReasons]
+  );
+  const conflictDescriptions = useMemo(
+    () => new Map(Array.from(conflictReasons, ([index, reasons]) => [`${Math.floor(index / 8)},${index % 8}`, reasons])),
+    [conflictReasons]
+  );
+  const starCount = board.filter((cell) => cell === 1).length;
 
   useEffect(() => {
+    if (!archive.canAccess) return;
     let active = true;
-    void loadOrbitPuzzle().then((dailyPuzzle) => {
-      if (active) setPuzzle(dailyPuzzle);
+    void loadOrbitPuzzle(puzzleDate).then((result) => {
+      if (active) {
+        setPuzzle(result.puzzle);
+        setPuzzleNotice(result.fallbackNotice);
+      }
     });
     return () => { active = false; };
-  }, []);
+  }, [archive.canAccess, puzzleDate]);
 
   useEffect(() => {
-    if (isSolvedToday("orbit")) setSolved(true);
-  }, [isSolvedToday]);
+    if (archive.isToday && isSolvedToday("orbit")) setSolved(true);
+  }, [archive.isToday, isSolvedToday]);
 
-  useEffect(() => {
-    if (solved) return;
-    const timer = window.setInterval(() => setSeconds((value) => value + 1), 1000);
-    return () => window.clearInterval(timer);
-  }, [solved]);
+  const handleBoardChange = useCallback((nextGrid: OrbitGrid) => setBoardGrid(nextGrid), []);
+  const handleCellFeedback = useCallback((kind: "cycle" | "clear" | "undo", nextGrid: OrbitGrid) => {
+    const nextBoard = nextGrid.flat();
+    const nextConflicts = puzzle ? findConflictReasons(nextBoard, puzzle) : new Map<number, string[]>();
+    const nextStarCount = nextBoard.filter((cell) => cell === 1).length;
+    const completed = nextStarCount === 16 && nextConflicts.size === 0;
 
-  const placeMark = (index: number) => {
-    if (solved) return;
-    const next = [...board];
-    next[index] = next[index] === "empty" ? "star" : next[index] === "star" ? "cross" : "empty";
-    setBoard(next);
-    if (!puzzle) return;
-    const nextConflicts = findConflicts(next, puzzle);
+    if (kind === "clear") setBoardMessage("Board cleared. Choose Undo to restore the previous board.");
+    else if (kind === "undo") setBoardMessage("Last board change undone.");
+    else setBoardMessage("");
+
+    if (completed) return;
     if (nextConflicts.size) {
+      playFeedbackSound("error", isFeedbackSoundEnabled());
       setShaking(true);
       window.setTimeout(() => setShaking(false), 420);
+    } else {
+      playFeedbackSound("click", isFeedbackSoundEnabled());
     }
-    const stars = next.filter((cell) => cell === "star").length;
-    if (stars === 8 && nextConflicts.size === 0) {
-      setSolved(true);
+  }, [puzzle]);
+
+  useEffect(() => {
+    if (!puzzle || solved || starCount !== 16 || conflictReasons.size !== 0) return;
+    setSolved(true);
+    setBoardMessage("Solved: 16 stars placed with no conflicts.");
+    if (archive.isToday && !isSolvedToday("orbit")) {
+      playFeedbackSound("win", isFeedbackSoundEnabled());
+      triggerEditorialWinConfetti();
       markSolved("orbit");
     }
-  };
+  }, [archive.isToday, conflictReasons.size, isSolvedToday, markSolved, puzzle, solved, starCount]);
 
-  const copyResult = async () => {
-    try {
-      await shareText(`PLAYBRAINSCAPE Orbit: 8 stars placed in ${formatTime(seconds)}. ✦`);
-      setShareMessage("Result copied to clipboard.");
-    } catch (error) {
-      setShareMessage(error instanceof Error ? error.message : "Could not copy the result.");
-    }
-  };
+  useEffect(() => {
+    if (!archive.canAccess || solved) return;
+    const timer = window.setInterval(() => setSeconds((value) => value + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [archive.canAccess, setSeconds, solved]);
+
+  if (!archive.canAccess) {
+    return <ArchiveAccessGate date={puzzleDate} checkingAccess={archive.checkingAccess} />;
+  }
 
   return (
     <section className="game-page orbit-page">
       <Link className="back-link" to="/">← All games</Link>
       <div className="game-heading">
-        <p>Daily puzzle 012 · Star Battle</p>
+        <p>{archive.isToday ? "Daily puzzle 012 · Star Battle" : `Archive puzzle · ${puzzleDate}`}</p>
         <h1>Orbit</h1>
       </div>
       <div className="game-toolbar">
-        <span className="game-instruction">Place 8 stars — one in every row, column, and region. Stars cannot touch.</span>
+        <span className="game-instruction">Place 2 stars in every row, column, and region. Stars cannot touch, even diagonally.</span>
         <span className="timer" aria-label="Elapsed time">{formatTime(seconds)}</span>
       </div>
+      {puzzleNotice && <p className="fallback-notice" role="status">{puzzleNotice}</p>}
       {!puzzle ? <p className="loading-note">Loading today’s star map…</p> : (
         <>
-          <div className={`orbit-grid${shaking ? " conflict-shake" : ""}`} role="grid" aria-label="8 by 8 Star Battle board">
-            {board.map((state, index) => {
-              const row = Math.floor(index / 8);
-              const col = index % 8;
-              const region = puzzle.regions[row]?.[col];
-              return (
-                <button
-                  type="button"
-                  role="gridcell"
-                  key={index}
-                  aria-label={`Row ${row + 1}, column ${col + 1}, ${state}`}
-                  aria-pressed={state === "star"}
-                  onClick={() => placeMark(index)}
-                  className={[
-                    "orbit-cell",
-                    state,
-                    conflicts.has(index) ? "conflict" : "",
-                    col === 0 || puzzle.regions[row]?.[col - 1] !== region ? "region-left" : "",
-                    row === 0 || puzzle.regions[row - 1]?.[col] !== region ? "region-top" : "",
-                  ].filter(Boolean).join(" ")}
-                >
-                  {state === "star" ? "★" : state === "cross" ? "×" : ""}
-                </button>
-              );
-            })}
+          <div className={`orbit-board-shell${shaking ? " animate-pb-shake" : ""}`}>
+            <OrbitBoard
+              regions={puzzle.regions}
+              conflicts={conflicts}
+              conflictDescriptions={conflictDescriptions}
+              storageKey={`playbrainscape-orbit-board-${puzzleDate}`}
+              disabled={solved}
+              onBoardChange={handleBoardChange}
+              onCellFeedback={handleCellFeedback}
+            />
           </div>
-          <div className="board-footer">
-            <span>{starCount}/8 stars · Cycle each square: empty → star → cross</span>
-            {solved && <span className="success-message">Solved ✓</span>}
-          </div>
+          <p id="orbit-rules" className="orbit-rule-copy">Place exactly 2 stars in every row, column, and irregular region. Stars cannot touch orthogonally or diagonally.</p>
+          {solved && <div className="board-footer"><span className="success-message">Solved ✓</span></div>}
+          <p className={`orbit-conflict-status${conflictReasons.size ? " has-conflicts" : ""}`} role="status" aria-live="polite">
+            {conflictReasons.size
+              ? `! ${conflictReasons.size} conflicting star${conflictReasons.size === 1 ? "" : "s"} marked. Each cell's accessible label explains its conflict.`
+              : boardMessage || "No conflicts. Empty → star → cross."}
+          </p>
           {solved && (
             <div className="success-panel">
-              <span className="confetti" aria-hidden="true">
-                {Array.from({ length: 18 }, (_, i) => <i key={i} style={{ "--i": i } as React.CSSProperties} />)}
-              </span>
               <strong>Beautifully aligned.</strong>
-              <button className="secondary-button" type="button" onClick={copyResult}>Share result</button>
+              <button className="secondary-button" type="button" onClick={() => setShareCardOpen(true)}>Preview Share Card</button>
             </div>
           )}
-          {shareMessage && <p className="form-message" role="status">{shareMessage}</p>}
+          {solved && (
+            <ShareCardPreviewModal
+              open={shareCardOpen}
+              onClose={() => setShareCardOpen(false)}
+              payload={{
+                game: "orbit",
+                date: puzzleDate,
+                headlineMetric: formatTime(seconds),
+                subMetric: "2-star rule · 8 regions",
+                orbitRegions: puzzle.regions,
+              }}
+              shareText={`PLAYBRAINSCAPE Orbit: 16 stars placed in ${formatTime(seconds)}. ✦`}
+            />
+          )}
         </>
       )}
     </section>
